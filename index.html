@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>2D Шутер</title>
+    <style>
+        body { margin: 0; background: #111; display: flex; justify-content: center; align-items: center; height: 100vh; overflow: hidden; touch-action: none; user-select: none; }
+        canvas { border: 4px solid #333; background: #000; max-width: 100vw; max-height: 100vh; aspect-ratio: 600 / 800; }
+    </style>
+</head>
+<body>
+    <canvas id="c" width="600" height="800"></canvas>
+    <script>
+        const canvas = document.getElementById("c"), ctx = canvas.getContext("2d");
+        let score = 0, gameOver = false, isPaused = false, starOffset = 0, speedMultiplier = 1, lastShot = 0, startTime = Date.now(), pausedTime = 0, pauseStart = 0;
+        const keys = {}, player = { x: 275, y: 730, w: 50, h: 40, speed: 6.9 }, bullets = [], enemies = [], pBtn = { x: 540, y: 20, w: 40, h: 40 };
+
+        window.addEventListener("keydown", (e) => { keys[e.code] = true; if (e.code === "KeyR" && gameOver) resetGame(); if ((e.code === "KeyP" || e.code === "Escape") && !gameOver) togglePause(); });
+        window.addEventListener("keyup", (e) => keys[e.code] = false);
+
+        function getX(clientX) { return (clientX - canvas.getBoundingClientRect().left) * (600 / canvas.getBoundingClientRect().width); }
+        function getY(clientY) { return (clientY - canvas.getBoundingClientRect().top) * (800 / canvas.getBoundingClientRect().height); }
+        
+        function handlePress(clientX, clientY) {
+            if (gameOver) return resetGame();
+            let mx = getX(clientX), my = getY(clientY);
+            if (mx >= pBtn.x && mx <= pBtn.x + pBtn.w && my >= pBtn.y && my <= pBtn.y + pBtn.h) togglePause();
+        }
+        function handleMove(clientX) { if (!gameOver && !isPaused) player.x = Math.max(0, Math.min(550, getX(clientX) - 25)); }
+
+        canvas.addEventListener("mousedown", (e) => handlePress(e.clientX, e.clientY));
+        canvas.addEventListener("mousemove", (e) => { if (e.buttons === 1) handleMove(e.clientX); });
+        canvas.addEventListener("touchstart", (e) => { e.preventDefault(); handlePress(e.touches[0].clientX, e.touches[0].clientY); }, { passive: false });
+        canvas.addEventListener("touchmove", (e) => { e.preventDefault(); handleMove(e.touches[0].clientX); }, { passive: false });
+
+        function togglePause() { isPaused = !isPaused; if (isPaused) pauseStart = Date.now(); else { pausedTime += Date.now() - pauseStart; update(); } }
+        function createEnemy() { enemies.push({ x: Math.random() * 560, y: Math.random() * -200 - 40, w: 40, h: 30, s: Math.random() * 3 + 2 }); }
+        for (let i = 0; i < 6; i++) createEnemy();
+
+        function resetGame() { score = 0; gameOver = isPaused = false; bullets.length = enemies.length = pausedTime = 0; player.x = 275; startTime = Date.now(); for (let i = 0; i < 6; i++) createEnemy(); update(); }
+        function hit(r1, r2) { return r1.x < r2.x + r2.w && r1.x + r1.w > r2.x && r1.y < r2.y + r2.h && r1.y + r1.h > r2.y; }
+
+        function update() {
+            if (isPaused) return drawScreen("ПАУЗА", "Коснитесь кнопки паузы для продолжения", "#0077ff");
+            if (gameOver) return drawScreen("ИГРА ОКОНЧЕНА", "Коснитесь экрана для перезапуска", "#f33", true);
+
+            speedMultiplier = Math.min(2, 1 + Math.floor((Date.now() - startTime - pausedTime) / 10000) * 0.15);
+            if (keys["KeyA"] || keys["ArrowLeft"]) player.x = Math.max(0, player.x - player.speed);
+            if (keys["KeyD"] || keys["ArrowRight"]) player.x = Math.min(550, player.x + player.speed);
+
+            if (Date.now() - lastShot > 200) { bullets.push({ x: player.x + 23, y: player.y, w: 5, h: 15 }); lastShot = Date.now(); }
+            
+            for (let i = bullets.length - 1; i >= 0; i--) { bullets[i].y -= 10; if (bullets[i].y < 0) bullets.splice(i, 1); }
+            for (let i = enemies.length - 1; i >= 0; i--) {
+                let e = enemies[i]; e.y += e.s * speedMultiplier;
+                if (e.y > 800) { e.y = Math.random() * -100 - 40; e.x = Math.random() * 560; }
+                if (hit(player, e)) gameOver = true;
+            }
+            for (let b = bullets.length - 1; b >= 0; b--) {
+                for (let e = enemies.length - 1; e >= 0; e--) {
+                    if (hit(bullets[b], enemies[e])) { bullets.splice(b, 1); enemies.splice(e, 1); score += 10; createEnemy(); break; }
+                }
+            }
+            render(); requestAnimationFrame(update);
+        }
+
+        function render() {
+            ctx.clearRect(0, 0, 600, 800);
+            starOffset = (starOffset + speedMultiplier * 2) % 40;
+            ctx.fillStyle = "rgba(255,255,255,0.4)";
+            for (let x = 15; x < 600; x += 65) { for (let y = -40; y < 840; y += 80) ctx.fillRect(x + (y % 3 * 10), y + starOffset, 2, 2); }
+
+            ctx.fillStyle = Math.random() > 0.5 ? "#f30" : "#fa0"; ctx.fillRect(player.x + 19, player.y + 40, 12, 10 + Math.random() * 8);
+            ctx.fillStyle = "#0077ff"; ctx.fillRect(player.x, player.y, player.w, player.h);
+            ctx.fillStyle = "#0f6"; for (let b of bullets) ctx.fillRect(b.x, b.y, b.w, b.h);
+            ctx.fillStyle = "#f33"; for (let e of enemies) ctx.fillRect(e.x, e.y, e.w, e.h);
+
+            ctx.fillStyle = "#fff"; ctx.font = "20px Arial"; ctx.textAlign = "left";
+            ctx.fillText("Счет: " + score, 20, 40); ctx.fillText("Скорость игры: x" + speedMultiplier.toFixed(2), 20, 70);
+
+            ctx.fillStyle = "#333"; ctx.fillRect(pBtn.x, pBtn.y, pBtn.w, pBtn.h);
+            ctx.fillStyle = "#fff";
+            if (!isPaused) { ctx.fillRect(pBtn.x + 12, pBtn.y + 11, 5, 18); ctx.fillRect(pBtn.x + 23, pBtn.y + 11, 5, 18); } 
+            else { ctx.beginPath(); ctx.moveTo(pBtn.x + 15, pBtn.y + 10); ctx.lineTo(pBtn.x + 30, pBtn.y + 20); ctx.lineTo(pBtn.x + 15, pBtn.y + 30); ctx.fill(); }
+        }
+
+        function drawScreen(title, sub, color, showScore = false) {
+            render(); ctx.fillStyle = "rgba(0,0,0,0.6)"; ctx.fillRect(0, 0, 600, 800);
+            ctx.fillStyle = color; ctx.font = "bold 40px Arial"; ctx.textAlign = "center"; ctx.fillText(title, 300, 380);
+            ctx.fillStyle = "#fff"; ctx.font = "20px Arial"; if (showScore) ctx.fillText("Ваш результат: " + score, 300, 420);
+            ctx.font = "16px Arial"; ctx.fillText(sub, 300, showScore ? 460 : 420);
+        }
+        update();
+    </script>
+</body>
+</html>
